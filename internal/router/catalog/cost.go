@@ -6,24 +6,44 @@ import (
 	"workweave/router/internal/providers"
 )
 
+// CacheCreation splits cache-creation tokens by TTL tier, which Anthropic
+// bills at different rates. An upstream that reports only an aggregate lands
+// entirely in Ephemeral5m, holding today's rate rather than over-billing.
+type CacheCreation struct {
+	Ephemeral5m int
+	Ephemeral1h int
+}
+
+// CacheCreation5m returns a split holding only 5-minute tokens, for upstreams
+// that report cache creation as a single aggregate.
+func CacheCreation5m(tokens int) CacheCreation {
+	return CacheCreation{Ephemeral5m: tokens}
+}
+
+// Total returns cache-creation tokens across both TTL tiers.
+func (c CacheCreation) Total() int {
+	return c.Ephemeral5m + c.Ephemeral1h
+}
+
 // EffectiveInputCost returns the true USD input cost after applying cache
-// pricing. Fresh tokens at base rate; cache-creation at 1.25x; cache-read
-// at the binding's effective multiplier. upstreamProvider distinguishes
-// Anthropic (input_tokens is fresh-only) from OpenAI / Gemini
+// pricing. Fresh tokens at base rate; cache-creation at the binding's per-TTL
+// write multipliers; cache-read at its read multiplier. upstreamProvider
+// distinguishes Anthropic (input_tokens is fresh-only) from OpenAI / Gemini
 // (prompt_tokens includes cached tokens — must subtract).
 //
 // Single source of truth for the proxy's OTel emitter, telemetry write
 // path, and the billing debit hook.
-func EffectiveInputCost(inputTokens, cacheCreation, cacheRead int, pricePer1M float64, p Pricing, upstreamProvider string) float64 {
+func EffectiveInputCost(inputTokens int, cacheCreation CacheCreation, cacheRead int, pricePer1M float64, p Pricing, upstreamProvider string) float64 {
 	fresh := inputTokens
 	if upstreamProvider != providers.ProviderAnthropic {
-		fresh = inputTokens - cacheCreation - cacheRead
+		fresh = inputTokens - cacheCreation.Total() - cacheRead
 	}
 	if fresh < 0 {
 		fresh = 0
 	}
 	return (float64(fresh) +
-		float64(cacheCreation)*1.25 +
+		float64(cacheCreation.Ephemeral5m)*p.EffectiveCacheWrite5mMultiplier() +
+		float64(cacheCreation.Ephemeral1h)*p.EffectiveCacheWrite1hMultiplier() +
 		float64(cacheRead)*p.EffectiveCacheReadMultiplier()) / 1_000_000 * pricePer1M
 }
 

@@ -9,4 +9,7 @@ package translate
 type UsageSink interface {
 	RecordUsage(inputTokens, outputTokens int)
 	RecordCacheUsage(cacheCreationTokens, cacheReadTokens int)
+	// RecordCacheCreation1h reports the 1-hour-TTL slice of the cache-creation
+	// total, which Anthropic bills higher. Only the Anthropic surface has it.
+	RecordCacheCreation1h(tokens int)
 }

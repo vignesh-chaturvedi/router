@@ -330,8 +330,9 @@ func (s *Service) bypassToAnthropic(
 	// actual to $0 downstream when cost.subscription_served is set.
 	in, out := extractor.Tokens()
 	cacheCreation, cacheRead := extractor.CacheTokens()
+	cacheWrite := cacheCreationSplit(cacheCreation, extractor.CacheCreation1h())
 	pricing, _ := catalog.PriceFor(decision.Provider, decision.Model)
-	inputCost := catalog.EffectiveInputCost(in, cacheCreation, cacheRead, pricing.InputUSDPer1M, pricing, decision.Provider)
+	inputCost := catalog.EffectiveInputCost(in, cacheWrite, cacheRead, pricing.InputUSDPer1M, pricing, decision.Provider)
 	outputCost := catalog.EffectiveOutputCost(out, pricing.OutputUSDPer1M)
 
 	// Same identity block as the routed upstream span so Weave groups bypass turns by user/session.

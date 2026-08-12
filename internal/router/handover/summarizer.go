@@ -20,7 +20,10 @@ type Usage struct {
 	InputTokens   int
 	OutputTokens  int
 	CacheCreation int
-	CacheRead     int
+	// CacheCreation1h is the 1-hour-TTL slice of CacheCreation, billed higher
+	// than the 5-minute default. Zero means the upstream reported no split.
+	CacheCreation1h int
+	CacheRead       int
 	// Model and Provider identify the upstream the summarizer dispatched
 	// to so the ledger row can record them. Empty means "not reported".
 	Model    string

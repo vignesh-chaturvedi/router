@@ -193,7 +193,7 @@ func (s *Service) billCompactionSummary(ctx context.Context, requestID, external
 		Provider:        usage.Provider,
 		InputTokens:     usage.InputTokens,
 		OutputTokens:    usage.OutputTokens,
-		CacheCreation:   usage.CacheCreation,
+		CacheCreation:   cacheCreationSplit(usage.CacheCreation, usage.CacheCreation1h),
 		CacheRead:       usage.CacheRead,
 		Pricing:         sumPricing,
 		HasOverride:     billing.HasOverrideFromContext(ctx),

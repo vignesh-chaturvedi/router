@@ -61,14 +61,14 @@ func TestReportPolicyOutcome_UsesFreshMetadataForStickyServedDecision(t *testing
 		inputTokens  = 90
 		outputTokens = 10
 	)
-	s.reportPolicyOutcome(ctx, routeRes, served, providers.ProviderAnthropic, 100, inputTokens, outputTokens, 0, 0, 12, 34, nil, &policyOutcomeResponse{
+	s.reportPolicyOutcome(ctx, routeRes, served, providers.ProviderAnthropic, 100, inputTokens, outputTokens, catalog.CacheCreation{}, 0, 12, 34, nil, &policyOutcomeResponse{
 		Body:      []byte(`{"content":[{"type":"text","text":"done"}]}`),
 		Truncated: false,
 	})
 
 	price, ok := catalog.PriceFor(providers.ProviderAnthropic, "claude-haiku-4-5")
 	require.True(t, ok)
-	wantCost := catalog.EffectiveInputCost(inputTokens, 0, 0, price.InputUSDPer1M, price, providers.ProviderAnthropic) +
+	wantCost := catalog.EffectiveInputCost(inputTokens, catalog.CacheCreation{}, 0, price.InputUSDPer1M, price, providers.ProviderAnthropic) +
 		catalog.EffectiveOutputCost(outputTokens, price.OutputUSDPer1M)
 
 	select {
@@ -107,7 +107,7 @@ func TestReportPolicyOutcome_OmitsResponseBodyWhenTrainingIsNotAllowed(t *testin
 		Metadata: &router.RoutingMetadata{RouteID: "route-1", Strategy: string(router.StrategyHMM)},
 	}}
 
-	s.reportPolicyOutcome(context.Background(), routeRes, routeRes.Fresh, providers.ProviderFireworks, 1, 1, 1, 0, 0, 1, 1, nil, &policyOutcomeResponse{Body: []byte("private response")})
+	s.reportPolicyOutcome(context.Background(), routeRes, routeRes.Fresh, providers.ProviderFireworks, 1, 1, 1, catalog.CacheCreation{}, 0, 1, 1, nil, &policyOutcomeResponse{Body: []byte("private response")})
 
 	select {
 	case payload := <-reporter.ch:
@@ -149,7 +149,7 @@ func TestReportPolicyOutcome_AuthoritativeMismatchFailsClosedForTraining(t *test
 		100,
 		90,
 		10,
-		0,
+		catalog.CacheCreation{},
 		0,
 		12,
 		34,

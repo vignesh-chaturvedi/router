@@ -15,6 +15,7 @@ import (
 type UsageSink interface {
 	RecordUsage(inputTokens, outputTokens int)
 	RecordCacheUsage(cacheCreationTokens, cacheReadTokens int)
+	RecordCacheCreation1h(tokens int)
 }
 
 var (
@@ -29,10 +30,11 @@ type UsageExtractor struct {
 	inner    http.ResponseWriter
 	provider string
 
-	input         int
-	output        int
-	cacheCreation int
-	cacheRead     int
+	input           int
+	output          int
+	cacheCreation   int
+	cacheCreation1h int
+	cacheRead       int
 
 	leftover []byte
 }
@@ -116,6 +118,15 @@ func (u *UsageExtractor) RecordCacheUsage(cacheCreationTokens, cacheReadTokens i
 	}
 }
 
+// RecordCacheCreation1h records how many of the cache-creation tokens were
+// written at the 1-hour TTL, which Anthropic bills at 2x base input against
+// 1.25x for 5 minutes. Never called on formats that don't report the split.
+func (u *UsageExtractor) RecordCacheCreation1h(tokens int) {
+	if tokens > 0 {
+		u.cacheCreation1h = tokens
+	}
+}
+
 // Tokens returns the extracted input and output token counts.
 func (u *UsageExtractor) Tokens() (input, output int) {
 	if u == nil {
@@ -131,6 +142,15 @@ func (u *UsageExtractor) CacheTokens() (creation, read int) {
 		return 0, 0
 	}
 	return u.cacheCreation, u.cacheRead
+}
+
+// CacheCreation1h returns the 1-hour-TTL slice of the cache-creation total.
+// Zero means the upstream reported no breakdown — treat the total as 5-minute.
+func (u *UsageExtractor) CacheCreation1h() int {
+	if u == nil {
+		return 0
+	}
+	return u.cacheCreation1h
 }
 
 // scanBuffer splits buffered data on SSE event boundaries and extracts token
@@ -174,7 +194,7 @@ func (u *UsageExtractor) extractAnthropicSSE(eventType []byte, data []byte) {
 		return
 	}
 
-	input, output, cacheCreation, cacheRead, found := extractUsageGJSON(data, providers.ProviderAnthropic)
+	input, output, cacheCreation, cacheCreation1h, cacheRead, found := extractUsageGJSON(data, providers.ProviderAnthropic)
 	if !found {
 		return
 	}
@@ -185,6 +205,9 @@ func (u *UsageExtractor) extractAnthropicSSE(eventType []byte, data []byte) {
 		}
 		if cacheCreation > 0 {
 			u.cacheCreation = cacheCreation
+		}
+		if cacheCreation1h > 0 {
+			u.cacheCreation1h = cacheCreation1h
 		}
 		if cacheRead > 0 {
 			u.cacheRead = cacheRead
@@ -202,7 +225,7 @@ func (u *UsageExtractor) extractOpenAISSE(data []byte) {
 		return
 	}
 
-	input, output, cacheCreation, cacheRead, found := extractUsageGJSON(trimmed, u.provider)
+	input, output, cacheCreation, _, cacheRead, found := extractUsageGJSON(trimmed, u.provider)
 	if !found {
 		return
 	}
@@ -222,7 +245,7 @@ func (u *UsageExtractor) tryExtractFromJSON() {
 		return
 	}
 
-	input, output, cacheCreation, cacheRead, found := extractUsageGJSON(u.leftover, u.provider)
+	input, output, cacheCreation, cacheCreation1h, cacheRead, found := extractUsageGJSON(u.leftover, u.provider)
 	if !found {
 		return
 	}
@@ -236,6 +259,9 @@ func (u *UsageExtractor) tryExtractFromJSON() {
 	if cacheCreation > 0 {
 		u.cacheCreation = cacheCreation
 	}
+	if cacheCreation1h > 0 {
+		u.cacheCreation1h = cacheCreation1h
+	}
 	if cacheRead > 0 {
 		u.cacheRead = cacheRead
 	}
@@ -245,13 +271,15 @@ func (u *UsageExtractor) tryExtractFromJSON() {
 // OpenAI has no cache-creation field; cacheRead maps from cached_tokens.
 // Google's native :generateContent uses usageMetadata; its OpenAI-compat surface
 // uses the OpenAI shape instead.
-func extractUsageGJSON(data []byte, provider string) (input, output, cacheCreation, cacheRead int, found bool) {
+// cacheCreation1h is the 1-hour slice of cacheCreation, not an addition to it;
+// only Anthropic reports the breakdown.
+func extractUsageGJSON(data []byte, provider string) (input, output, cacheCreation, cacheCreation1h, cacheRead int, found bool) {
 	if provider == providers.ProviderGoogle {
 		if meta := gjson.GetBytes(data, "usageMetadata"); meta.Exists() {
 			input = int(meta.Get("promptTokenCount").Int())
 			output = int(meta.Get("candidatesTokenCount").Int())
 			cacheRead = int(meta.Get("cachedContentTokenCount").Int())
-			return input, output, 0, cacheRead, true
+			return input, output, 0, 0, cacheRead, true
 		}
 	}
 
@@ -265,7 +293,7 @@ func extractUsageGJSON(data []byte, provider string) (input, output, cacheCreati
 		usage = gjson.GetBytes(data, "response.usage")
 	}
 	if !usage.Exists() {
-		return 0, 0, 0, 0, false
+		return 0, 0, 0, 0, 0, false
 	}
 
 	switch provider {
@@ -273,6 +301,7 @@ func extractUsageGJSON(data []byte, provider string) (input, output, cacheCreati
 		input = int(usage.Get("input_tokens").Int())
 		output = int(usage.Get("output_tokens").Int())
 		cacheCreation = int(usage.Get("cache_creation_input_tokens").Int())
+		cacheCreation1h = int(usage.Get("cache_creation.ephemeral_1h_input_tokens").Int())
 		cacheRead = int(usage.Get("cache_read_input_tokens").Int())
 	case providers.ProviderOpenAI, providers.ProviderGoogle:
 		// Chat Completions uses prompt_tokens/completion_tokens; Responses API
@@ -287,8 +316,8 @@ func extractUsageGJSON(data []byte, provider string) (input, output, cacheCreati
 			cacheRead = int(usage.Get("input_tokens_details.cached_tokens").Int())
 		}
 	default:
-		return 0, 0, 0, 0, false
+		return 0, 0, 0, 0, 0, false
 	}
 
-	return input, output, cacheCreation, cacheRead, true
+	return input, output, cacheCreation, cacheCreation1h, cacheRead, true
 }

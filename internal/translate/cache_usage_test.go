@@ -14,10 +14,11 @@ import (
 
 // fakeUsageSink records the last RecordUsage / RecordCacheUsage calls.
 type fakeUsageSink struct {
-	input         int
-	output        int
-	cacheCreation int
-	cacheRead     int
+	input           int
+	output          int
+	cacheCreation   int
+	cacheCreation1h int
+	cacheRead       int
 }
 
 func (f *fakeUsageSink) RecordUsage(input, output int) {
@@ -28,6 +29,10 @@ func (f *fakeUsageSink) RecordUsage(input, output int) {
 func (f *fakeUsageSink) RecordCacheUsage(creation, read int) {
 	f.cacheCreation = creation
 	f.cacheRead = read
+}
+
+func (f *fakeUsageSink) RecordCacheCreation1h(tokens int) {
+	f.cacheCreation1h = tokens
 }
 
 // Catches typos in the message_start cache_creation_input_tokens /

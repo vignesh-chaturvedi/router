@@ -44,12 +44,26 @@ type Pricing struct {
 	// input price (e.g. 0.10 for Anthropic, 0.50 for OpenAI). Zero means
 	// "unspecified — use DefaultCacheReadMultiplier".
 	CacheReadMultiplier float64
+	// CacheWrite5mMultiplier is the cost of a 5-minute cache write relative to
+	// the base input price. Zero means "unspecified — use the default".
+	CacheWrite5mMultiplier float64
+	// CacheWrite1hMultiplier is the cost of a 1-hour cache write relative to
+	// the base input price. Zero means "unspecified — use the default".
+	CacheWrite1hMultiplier float64
 }
 
 // DefaultCacheReadMultiplier is the fallback multiplier for bindings
 // without published cache pricing. 0.5 is conservative: high enough to not
 // treat unknown providers as free caching, low enough to not block switches.
 const DefaultCacheReadMultiplier = 0.5
+
+// Anthropic's published cache-write rates, and the fallback for any binding
+// that doesn't set its own. Anthropic is the only provider that reports
+// cache-creation tokens today, so these are the only rates in play.
+const (
+	DefaultCacheWrite5mMultiplier = 1.25
+	DefaultCacheWrite1hMultiplier = 2.0
+)
 
 // EffectiveCacheReadMultiplier returns CacheReadMultiplier if set, else
 // DefaultCacheReadMultiplier.
@@ -58,6 +72,24 @@ func (p Pricing) EffectiveCacheReadMultiplier() float64 {
 		return p.CacheReadMultiplier
 	}
 	return DefaultCacheReadMultiplier
+}
+
+// EffectiveCacheWrite5mMultiplier returns CacheWrite5mMultiplier if set, else
+// DefaultCacheWrite5mMultiplier.
+func (p Pricing) EffectiveCacheWrite5mMultiplier() float64 {
+	if p.CacheWrite5mMultiplier > 0 {
+		return p.CacheWrite5mMultiplier
+	}
+	return DefaultCacheWrite5mMultiplier
+}
+
+// EffectiveCacheWrite1hMultiplier returns CacheWrite1hMultiplier if set, else
+// DefaultCacheWrite1hMultiplier.
+func (p Pricing) EffectiveCacheWrite1hMultiplier() float64 {
+	if p.CacheWrite1hMultiplier > 0 {
+		return p.CacheWrite1hMultiplier
+	}
+	return DefaultCacheWrite1hMultiplier
 }
 
 // ProviderBinding is one (provider, upstream-model-ID, price) tuple for a
